@@ -1,0 +1,185 @@
+from machine import Pin
+import time
+
+# 1. pin designations on arduino nano esp32 chip
+
+# linear actuator 1
+en  = Pin(13, Pin.OUT)   # D2 -> GPIO 5 (1,2EN)
+in1 = Pin(21, Pin.OUT)   # D3 -> GPIO 6 (1A)
+in2 = Pin(18, Pin.OUT)   # D4 -> GPIO 7 (2A)
+
+# linear actuator 2
+en2 = Pin(5, Pin.OUT)
+in3 = Pin(6, Pin.OUT)
+in4 = Pin(7, Pin.OUT)
+
+# stepper motor
+step_pin = Pin(4, Pin.OUT)  # A3 -> GPIO 4
+dir_pin  = Pin(3, Pin.OUT)  # A2 -> GPIO 3
+
+# all sensors
+sensor_1 = Pin(8, Pin.IN, Pin.PULL_UP)   
+sensor_2 = Pin(9, Pin.IN, Pin.PULL_UP)   
+sensor_3 = Pin(10, Pin.IN, Pin.PULL_UP)  
+sensor_4 = Pin(17, Pin.IN, Pin.PULL_UP)  
+
+
+# 2. parameters for motor
+full_stroke_time = 6     # time (s) for buffer between linear actuator and movement on horizontal stage
+belt_speed = 1           #time (ms) between pulses on stepper motor
+return_speed = 1         
+dir_pin.value(0)         # 0 = forward, 1 = reverse
+DEBOUNCE_COUNT = 5       # consecutive reads required to confirm sensor state
+
+time.sleep(1)
+print("System is ready to run.")
+
+# 3. helper functions
+# we decided to repeat helper functions for the linear actuator for simplicity but can be altered for reproducibility on large scale
+def extend1():
+    en.value(1)
+    in1.value(1)
+    in2.value(0)
+
+def retract1():
+    en.value(1)
+    in1.value(0)
+    in2.value(1)
+
+def brake1():
+    en.value(1)
+    in1.value(0)
+    in2.value(0)
+
+def activate_dispenser1():
+    extend1()
+    time.sleep(full_stroke_time)
+    brake1()
+    time.sleep(0.3)
+    retract1()
+    time.sleep(full_stroke_time)
+    brake1()
+
+def extend2():
+    en2.value(1)
+    in3.value(1)
+    in4.value(0)
+
+def retract2():
+    en2.value(1)
+    in3.value(0)
+    in4.value(1)
+
+def brake2():
+    en2.value(1)
+    in3.value(0)
+    in4.value(0)
+
+def activate_dispenser2():
+    extend2()
+    time.sleep(full_stroke_time)
+    brake2()
+    time.sleep(0.3)
+    retract2()
+    time.sleep(full_stroke_time)
+    brake2()
+
+def step_conveyor(delay_ms=belt_speed):
+    step_pin.value(1)
+    time.sleep_us(10)
+    step_pin.value(0)
+    time.sleep_ms(delay_ms)
+
+def wait_for_beam_break(sensor):
+    broken_reads = 0
+    while broken_reads < DEBOUNCE_COUNT:
+        if sensor.value() == 0:
+            broken_reads += 1
+        else:
+            broken_reads = 0
+        time.sleep_ms(5)
+
+def wait_for_beam_clear(sensor):
+    clear_reads = 0
+    while clear_reads < DEBOUNCE_COUNT:
+        if sensor.value() == 1:
+            clear_reads += 1
+        else:
+            clear_reads = 0
+        time.sleep_ms(5)
+
+def move_until_beam_break(sensor, delay_ms=belt_speed):
+    """Moves until sensor is broken and returns the exact number of steps taken."""
+    broken_reads = 0
+    steps_taken = 0
+    while broken_reads < DEBOUNCE_COUNT:
+        step_conveyor(delay_ms)
+        steps_taken += 1
+        if sensor.value() == 0:
+            broken_reads += 1
+        else:
+            broken_reads = 0
+    step_pin.value(0)
+    return steps_taken
+
+def move_steps(num_steps, delay_ms=return_speed):
+    """Moves the conveyor a fixed number of steps."""
+    for _ in range(num_steps):
+        step_conveyor(delay_ms)
+    step_pin.value(0)
+
+# ==========================================
+# 4. MAIN SEQUENCE
+# ==========================================
+step_pin.value(0)
+brake1()
+brake2()
+time.sleep_ms(50)
+
+try:
+    if sensor_1.value() == 0:
+        print("Note: Sensor 1 starts blocked (0). Clear the beam to arm...")
+        wait_for_beam_clear(sensor_1)
+
+    while True:
+        dir_pin.value(0)  # Forward direction
+        print("Ready: Waiting for basket at Sensor 1 (0m)...")
+        wait_for_beam_break(sensor_1)
+
+        # Stage 1: Move to Sensor 2
+        print("Sensor 1 triggered -> Moving conveyor to Sensor 2 (x meters)...")
+        steps_1_to_2 = move_until_beam_break(sensor_2)
+
+        print("Sensor 2 triggered -> Conveyor stopped. Dispensing 1...")
+        activate_dispenser1()
+
+        # Stage 2: Move to Sensor 3
+        print("Moving conveyor to Sensor 3 (2x meters)...")
+        steps_2_to_3 = move_until_beam_break(sensor_3)
+
+        print("Sensor 3 triggered -> Conveyor stopped. Dispensing 2...")
+        activate_dispenser2()
+
+        # Stage 3: Move to Sensor 4
+        print("Moving conveyor to Sensor 4 (3x meters)...")
+        steps_3_to_4 = move_until_beam_break(sensor_4)
+
+        # Calculate total steps from Sensor 1 to Sensor 4
+        total_forward_steps = steps_1_to_2 + steps_2_to_3 + steps_3_to_4
+        print(f"Sensor 4 triggered ({total_forward_steps} total steps) -> Waiting for pickup...")
+
+        wait_for_beam_clear(sensor_4)
+        time.sleep(0.5)
+
+        print(f"Basket picked up -> Reversing {total_forward_steps} steps back to Sensor 1...")
+        dir_pin.value(1)  # Reverse direction
+        move_steps(total_forward_steps, delay_ms=return_speed)
+
+        print("Returned to Sensor 1 -> Cycle complete!\n")
+        time.sleep(0.5)
+
+finally:
+    step_pin.value(0)
+    brake1()
+    brake2()
+    print("System stopped safely.")
