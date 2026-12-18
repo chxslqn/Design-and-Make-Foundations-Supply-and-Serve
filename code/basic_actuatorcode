@@ -1,0 +1,50 @@
+#testgrounds for linear actuators
+from machine import Pin
+import time
+
+# pins on arduino board
+en  = Pin(5, Pin.OUT)  # Linear actuator 1: 13, LA2: 5
+in1 = Pin(6, Pin.OUT)  # LA 1: 21, LA 2: 6
+in2 = Pin(7, Pin.OUT)  # LA 1: 18, LA 2: 7
+
+# time (s) for full stroke of actuator
+# time = (Stroke Length / Travel Speed) + 1 to 2s
+full_stroke_time = 6
+
+
+def extend():
+    en.value(1)
+    in1.value(1)
+    in2.value(0)
+    print("extend stage")
+
+
+def retract():
+    en.value(1)
+    in1.value(0)
+    in2.value(1)
+    print("retract stage")
+
+
+def brake():
+    en.value(1)
+    in1.value(0)
+    in2.value(0)
+    print("brake stage")
+
+
+try:
+    # 1. Extend all the way out
+    extend()
+    time.sleep(full_stroke_time)
+
+    # 2. Brief brake before reversing to protect the SN754410NE from current spikes
+    brake()
+    time.sleep(0.3)
+
+    # 3. Retract all the way back
+    retract()
+    time.sleep(full_stroke_time)
+finally:
+    # 4. Brake to stop and hold position
+    brake()
