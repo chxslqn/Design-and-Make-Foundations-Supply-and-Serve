@@ -1,0 +1,17 @@
+#testgrounds for sensors
+from machine import Pin
+import time
+
+sensor = Pin(9, Pin.IN, Pin.PULL_UP)
+
+beam_broken = False
+
+while True:
+    # 0 = beam broken, 1 = beam intact
+    if sensor.value() == 0 and not beam_broken:
+        print("Beam broken! Object detected.")
+        beam_broken = True
+    elif sensor.value() == 1 and beam_broken:
+        beam_broken = False
+
+    time.sleep(0.01)
