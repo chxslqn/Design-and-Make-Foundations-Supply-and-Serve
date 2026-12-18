@@ -1,0 +1,19 @@
+from machine import Pin
+import time
+
+# GPIO pins
+step_pin = Pin(4, Pin.OUT) #A3
+dir_pin  = Pin(3, Pin.OUT) #A2
+
+# Speed setting
+speed = 1  # milliseconds between steps
+
+# Set direction BEFORE execution
+dir_pin.value(1)
+
+# runs continuously no brakes
+while True:
+    step_pin.value(1)
+    time.sleep_us(10)
+    step_pin.value(0)
+    time.sleep_ms(speed)
